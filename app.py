@@ -69,7 +69,7 @@ def compute_stoch_rsi(
     k_smooth: int = 3,
     d_smooth: int = 3,
 ) -> pd.DataFrame:
-    """Compute Stochastic RSI (%K and %D) from close prices."""
+    """Compute Stochastic RSI from close prices."""
     rsi = compute_rsi(close, period=rsi_period)
     min_rsi = rsi.rolling(window=stoch_period, min_periods=stoch_period).min()
     max_rsi = rsi.rolling(window=stoch_period, min_periods=stoch_period).max()
