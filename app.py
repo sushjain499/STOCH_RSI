@@ -1,4 +1,7 @@
 import io
+import json
+from datetime import date
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -138,6 +141,25 @@ def extract_tickers_from_excel(uploaded_file) -> list[str]:
     return list(dict.fromkeys(tickers))
 
 
+PORTFOLIO_FILE = Path(__file__).parent / "portfolio.json"
+
+
+def load_portfolio() -> list[dict]:
+    """Load saved portfolio holdings from portfolio.json."""
+    if not PORTFOLIO_FILE.exists():
+        return []
+    try:
+        data = json.loads(PORTFOLIO_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_portfolio(holdings: list[dict]) -> None:
+    """Persist portfolio holdings to portfolio.json."""
+    PORTFOLIO_FILE.write_text(json.dumps(holdings, indent=2), encoding="utf-8")
+
+
 def main() -> None:
     st.title("📈 ETF Stochastic RSI Screener")
     st.caption(
@@ -227,71 +249,236 @@ def main() -> None:
         res_df: pd.DataFrame = st.session_state["results_df"]
         histories: dict[str, pd.DataFrame] = st.session_state["histories"]
 
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Total ETFs", len(res_df))
-        c2.metric("Oversold", int((res_df["Signal"] == "Oversold").sum()))
-        c3.metric("Overbought", int((res_df["Signal"] == "Overbought").sum()))
-        c4.metric(
-            "No / Insufficient Data",
-            int(res_df["Signal"].isin(["No Data", "Insufficient Data"]).sum()),
+        tab_screener, tab_signals, tab_portfolio = st.tabs(
+            ["📊 Screener", "🎯 Today's Signals", "💼 Portfolio"]
         )
 
-        top3_df = res_df.dropna(subset=["StochRSI %K"]).head(3)
-        top3_symbols = set(top3_df["Symbol"].tolist())
-        if not top3_df.empty:
-            st.subheader("Top 3 Most Oversold ETFs")
-            t_cols = st.columns(len(top3_df))
-            for col, (_, row) in zip(t_cols, top3_df.iterrows()):
-                col.metric(
-                    label=f"#{ _ + 1 } {row['Symbol']}",
-                    value=f"%K: {row['StochRSI %K']}",
-                    delta=f"Close: ₹{row['Close']} | %D: {row['StochRSI %D']}",
-                    delta_color="off",
+        with tab_screener:
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Total ETFs", len(res_df))
+            c2.metric("Oversold", int((res_df["Signal"] == "Oversold").sum()))
+            c3.metric("Overbought", int((res_df["Signal"] == "Overbought").sum()))
+            c4.metric(
+                "No / Insufficient Data",
+                int(res_df["Signal"].isin(["No Data", "Insufficient Data"]).sum()),
+            )
+
+            top3_df = res_df.dropna(subset=["StochRSI %K"]).head(3)
+            top3_symbols = set(top3_df["Symbol"].tolist())
+            if not top3_df.empty:
+                st.subheader("Top 3 Most Oversold ETFs")
+                t_cols = st.columns(len(top3_df))
+                for col, (_, row) in zip(t_cols, top3_df.iterrows()):
+                    col.metric(
+                        label=f"#{ _ + 1 } {row['Symbol']}",
+                        value=f"%K: {row['StochRSI %K']}",
+                        delta=f"Close: ₹{row['Close']} | %D: {row['StochRSI %D']}",
+                        delta_color="off",
+                    )
+
+            signal_filter = st.multiselect(
+                "Filter by Signal",
+                options=["Oversold", "Neutral", "Overbought", "No Data", "Insufficient Data"],
+                default=["Oversold", "Neutral", "Overbought"],
+            )
+            filtered_df = res_df[res_df["Signal"].isin(signal_filter)] if signal_filter else res_df
+
+            def highlight_top3(row: pd.Series) -> list[str]:
+                if row["Symbol"] in top3_symbols:
+                    return ["background-color: #d1fae5; color: #065f46; font-weight: 600"] * len(row)
+                return [""] * len(row)
+
+            st.dataframe(
+                filtered_df.style.apply(highlight_top3, axis=1),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            csv_bytes = res_df.to_csv(index=False).encode("utf-8")
+            excel_buf = io.BytesIO()
+            with pd.ExcelWriter(excel_buf, engine="openpyxl") as writer:
+                res_df.to_excel(writer, index=False, sheet_name="StochRSI")
+
+            dl1, dl2 = st.columns(2)
+            dl1.download_button(
+                "Download Results (CSV)",
+                data=csv_bytes,
+                file_name="etf_stoch_rsi.csv",
+                mime="text/csv",
+            )
+            dl2.download_button(
+                "Download Results (Excel)",
+                data=excel_buf.getvalue(),
+                file_name="etf_stoch_rsi.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            )
+
+        portfolio = load_portfolio()
+        held_symbols = {item["symbol"] for item in portfolio}
+        price_lookup = res_df.set_index("Symbol").to_dict("index")
+
+        with tab_signals:
+            st.subheader("Top 3 Oversold ETFs to Buy (Not in Portfolio)")
+            st.caption("Budget: ₹20,000 per ETF | Max 3 buys/day | Excludes ETFs already in your portfolio.")
+            buy_df = res_df[
+                (res_df["Signal"] == "Oversold") & (~res_df["Symbol"].isin(held_symbols))
+            ].head(3).copy()
+
+            if buy_df.empty:
+                st.info("No new Oversold ETFs available outside your portfolio.")
+            else:
+                buy_df["Qty (₹20k)"] = (20000 // buy_df["Close"]).astype(int)
+                buy_df["Order Value (₹)"] = (buy_df["Qty (₹20k)"] * buy_df["Close"]).round(2)
+                st.dataframe(
+                    buy_df[
+                        ["Symbol", "Close", "StochRSI %K", "StochRSI %D", "Qty (₹20k)", "Order Value (₹)"]
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
                 )
 
-        signal_filter = st.multiselect(
-            "Filter by Signal",
-            options=["Oversold", "Neutral", "Overbought", "No Data", "Insufficient Data"],
-            default=["Oversold", "Neutral", "Overbought"],
-        )
-        filtered_df = res_df[res_df["Signal"].isin(signal_filter)] if signal_filter else res_df
+            st.divider()
+            st.subheader("Portfolio Sell / Overbought Alerts (Max 3 Sells/Day)")
+            if not portfolio:
+                st.info("Your portfolio is empty. Add ETFs in the Portfolio tab to track 5% profit and Overbought alerts.")
+            else:
+                alert_rows = []
+                for item in portfolio:
+                    sym = item["symbol"]
+                    info = price_lookup.get(sym, {})
+                    cur_price = info.get("Close", np.nan)
+                    k_val = info.get("StochRSI %K", np.nan)
+                    buy_price = item["buy_price"]
+                    qty = item["qty"]
+                    pnl_pct = ((cur_price - buy_price) / buy_price * 100.0) if pd.notna(cur_price) and buy_price > 0 else np.nan
+                    pnl_amt = ((cur_price - buy_price) * qty) if pd.notna(cur_price) else np.nan
 
-        def highlight_top3(row: pd.Series) -> list[str]:
-            if row["Symbol"] in top3_symbols:
-                return ["background-color: #d1fae5; color: #065f46; font-weight: 600"] * len(row)
-            return [""] * len(row)
+                    flags = []
+                    if pd.notna(pnl_pct) and pnl_pct >= 5.0:
+                        flags.append("🎯 5% Profit (SELL)")
+                    if pd.notna(k_val) and k_val >= overbought:
+                        flags.append("⚠️ Overbought")
+                    if flags:
+                        alert_rows.append(
+                            {
+                                "Symbol": sym,
+                                "Buy Price": buy_price,
+                                "Current Price": cur_price,
+                                "Qty": qty,
+                                "Profit %": round(pnl_pct, 2) if pd.notna(pnl_pct) else np.nan,
+                                "Profit (₹)": round(pnl_amt, 2) if pd.notna(pnl_amt) else np.nan,
+                                "StochRSI %K": k_val,
+                                "Alert": " | ".join(flags),
+                            }
+                        )
 
-        st.dataframe(
-            filtered_df.style.apply(highlight_top3, axis=1),
-            use_container_width=True,
-            hide_index=True,
-        )
+                if not alert_rows:
+                    st.success("None of your held ETFs have hit +5% profit or Overbought territory yet.")
+                else:
+                    alerts_df = pd.DataFrame(alert_rows).sort_values(by="Profit %", ascending=False)
+                    st.dataframe(alerts_df, use_container_width=True, hide_index=True)
 
-        csv_bytes = res_df.to_csv(index=False).encode("utf-8")
-        excel_buf = io.BytesIO()
-        with pd.ExcelWriter(excel_buf, engine="openpyxl") as writer:
-            res_df.to_excel(writer, index=False, sheet_name="StochRSI")
+        with tab_portfolio:
+            st.subheader("Add ETF to Portfolio")
+            available_syms = [s for s in res_df["Symbol"].tolist() if s not in held_symbols]
+            with st.form("add_etf_form", clear_on_submit=True):
+                f1, f2, f3, f4 = st.columns(4)
+                sel_sym = f1.selectbox("ETF Symbol", options=available_syms if available_syms else DEFAULT_ETFS)
+                default_price = float(price_lookup.get(sel_sym, {}).get("Close") or 100.0)
+                if pd.isna(default_price) or default_price <= 0:
+                    default_price = 100.0
+                buy_price_in = f2.number_input(
+                    "Buy Price (₹)",
+                    min_value=0.01,
+                    value=round(default_price, 2),
+                    step=0.5,
+                    key="portfolio_buy_price",
+                )
+                default_qty = max(1, int(20000 // buy_price_in))
+                qty_in = f3.number_input(
+                    "Quantity",
+                    min_value=1,
+                    value=default_qty,
+                    step=1,
+                    key="portfolio_qty",
+                )
+                purchase_date_in = f4.date_input(
+                    "Purchase Date",
+                    value=date.today(),
+                    key="portfolio_purchase_date",
+                )
+                submitted = st.form_submit_button("Save to Portfolio", type="primary")
+                if submitted:
+                    portfolio.append(
+                        {
+                            "symbol": sel_sym,
+                            "buy_price": round(float(buy_price_in), 2),
+                            "qty": int(qty_in),
+                            "purchase_date": purchase_date_in.strftime("%Y-%m-%d"),
+                            "sell_date": "",
+                        }
+                    )
+                    save_portfolio(portfolio)
+                    st.success(
+                        f"Added {sel_sym} ({int(qty_in)} @ ₹{float(buy_price_in):.2f} on {purchase_date_in}) to portfolio."
+                    )
+                    st.rerun()
 
-        dl1, dl2 = st.columns(2)
-        dl1.download_button(
-            "Download Results (CSV)",
-            data=csv_bytes,
-            file_name="etf_stoch_rsi.csv",
-            mime="text/csv",
-        )
-        dl2.download_button(
-            "Download Results (Excel)",
-            data=excel_buf.getvalue(),
-            file_name="etf_stoch_rsi.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
+            st.subheader("Current Holdings")
+            if not portfolio:
+                st.info("No ETFs in your portfolio yet.")
+            else:
+                port_rows = []
+                for item in portfolio:
+                    sym = item["symbol"]
+                    info = price_lookup.get(sym, {})
+                    cur_price = info.get("Close", np.nan)
+                    k_val = info.get("StochRSI %K", np.nan)
+                    buy_price = item["buy_price"]
+                    qty = item["qty"]
+                    pnl_pct = ((cur_price - buy_price) / buy_price * 100.0) if pd.notna(cur_price) and buy_price > 0 else np.nan
+                    pnl_amt = ((cur_price - buy_price) * qty) if pd.notna(cur_price) else np.nan
 
-        if histories:
-            st.subheader("ETF Stochastic RSI Chart")
-            selected = st.selectbox("Select ETF", options=list(histories.keys()))
-            if selected:
-                chart_df = histories[selected][["StochRSI_%K", "StochRSI_%D"]].dropna()
-                st.line_chart(chart_df)
+                    status = "Hold"
+                    if pd.notna(pnl_pct) and pnl_pct >= 5.0:
+                        status = "🎯 5% Profit"
+                    elif pd.notna(k_val) and k_val >= overbought:
+                        status = "⚠️ Overbought"
+
+                    port_rows.append(
+                        {
+                            "Symbol": sym,
+                            "Purchase Date": item.get("purchase_date", ""),
+                            "Sell Date": item.get("sell_date", ""),
+                            "Buy Price": buy_price,
+                            "Current Price": cur_price,
+                            "Qty": qty,
+                            "Invested (₹)": round(buy_price * qty, 2),
+                            "Profit %": round(pnl_pct, 2) if pd.notna(pnl_pct) else np.nan,
+                            "Profit (₹)": round(pnl_amt, 2) if pd.notna(pnl_amt) else np.nan,
+                            "StochRSI %K": k_val,
+                            "Status": status,
+                        }
+                    )
+
+                st.dataframe(pd.DataFrame(port_rows), use_container_width=True, hide_index=True)
+
+                r1, r2 = st.columns(2)
+                rem_sym = r1.selectbox("Select ETF to Sell / Remove", options=[p["symbol"] for p in portfolio])
+                sell_date_in = r2.date_input("Sell Date", value=date.today(), key="portfolio_sell_date")
+                b1, b2 = st.columns(2)
+                if b1.button("Mark Sold (Save Sell Date)"):
+                    for p in portfolio:
+                        if p["symbol"] == rem_sym:
+                            p["sell_date"] = sell_date_in.strftime("%Y-%m-%d")
+                    save_portfolio(portfolio)
+                    st.success(f"Marked {rem_sym} as sold on {sell_date_in}.")
+                    st.rerun()
+                if b2.button("Remove Selected ETF"):
+                    updated = [p for p in portfolio if p["symbol"] != rem_sym]
+                    save_portfolio(updated)
+                    st.success(f"Removed {rem_sym} from portfolio.")
+                    st.rerun()
 
 
 if __name__ == "__main__":

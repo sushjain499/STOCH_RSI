@@ -1,0 +1,37 @@
+[
+  {
+    "symbol": "NSE:EQUAL50ADD",
+    "buy_price": 358.1,
+    "qty": 56,
+    "purchase_date": "2026-12-08",
+    "sell_date": "2026-12-08"
+  },
+  {
+    "symbol": "NSE:INFRABEES",
+    "buy_price": 977.54,
+    "qty": 14,
+    "purchase_date": "2026-12-08",
+    "sell_date": ""
+  },
+  {
+    "symbol": "NSE:INSUREIETF",
+    "buy_price": 15.14,
+    "qty": 1300,
+    "purchase_date": "2026-12-08",
+    "sell_date": ""
+  },
+  {
+    "symbol": "NSE:EQUAL200",
+    "buy_price": 13.8,
+    "qty": 1450,
+    "purchase_date": "2026-12-07",
+    "sell_date": ""
+  },
+  {
+    "symbol": "NSE:CEMNTGROWW",
+    "buy_price": 14.01,
+    "qty": 1429,
+    "purchase_date": "2026-12-07",
+    "sell_date": ""
+  }
+]
