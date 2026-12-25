@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ETF Stochastic RSI Screener</title>
+  <style>
+    :root {
+      --primary: #0f766e;
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --mint: #d1fae5;
+      --mint-text: #065f46;
+      --warn: #fef3c7;
+      --warn-text: #92400e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .brand { font-size: 1.25rem; font-weight: 700; color: var(--primary); }
+    .container { max-width: 1280px; margin: 1.5rem auto; padding: 0 1rem; }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      padding: 0.65rem 1.1rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.25rem; }
+    .metric-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .metric-value { font-size: 1.5rem; font-weight: 700; margin-top: 0.2rem; }
+    .metric-sub { font-size: 0.85rem; color: var(--muted); margin-top: 0.2rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+    .field { display: flex; flex-direction: column; gap: 0.25rem; }
+    .field label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+    input, select {
+      padding: 0.45rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+      background: var(--surface);
+    }
+    .btn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 0.5rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-secondary { background: #4b5563; }
+    .btn-danger { background: #dc2626; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 0.6rem 0.75rem; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: #f9fafb; font-weight: 600; color: var(--muted); font-size: 0.8rem; text-transform: uppercase; }
+    tr.top3 { background: var(--mint); color: var(--mint-text); font-weight: 600; }
+    .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .badge-oversold { background: var(--mint); color: var(--mint-text); }
+    .badge-overbought { background: var(--warn); color: var(--warn-text); }
+    .badge-neutral { background: #f3f4f6; color: #374151; }
+    .table-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">📈 ETF Stochastic RSI Screener</div>
+    <button class="btn" id="refreshBtn" onclick="loadScreener()">Recalculate Stochastic RSI</button>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <div class="controls">
+        <div class="field"><label>RSI Period</label><input type="number" id="rsiPeriod" value="14" min="2" max="100" style="width:90px"></div>
+        <div class="field"><label>Stoch Period</label><input type="number" id="stochPeriod" value="14" min="2" max="100" style="width:95px"></div>
+        <div class="field"><label>%K Smooth</label><input type="number" id="kSmooth" value="3" min="1" max="20" style="width:85px"></div>
+        <div class="field"><label>%D Smooth</label><input type="number" id="dSmooth" value="3" min="1" max="20" style="width:85px"></div>
+        <div class="field"><label>Interval</label><select id="interval"><option value="1d" selected>1d</option><option value="1wk">1wk</option><option value="1mo">1mo</option></select></div>
+        <div class="field"><label>History</label><select id="period"><option value="3mo">3mo</option><option value="6mo">6mo</option><option value="1y" selected>1y</option><option value="2y">2y</option></select></div>
+        <div class="field"><label>Oversold ≤</label><input type="number" id="oversold" value="20" min="0" max="50" style="width:85px"></div>
+        <div class="field"><label>Overbought ≥</label><input type="number" id="overbought" value="80" min="50" max="100" style="width:95px"></div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('screener', this)">📊 Screener</button>
+      <button class="tab-btn" onclick="switchTab('signals', this)">🎯 Today's Signals</button>
+      <button class="tab-btn" onclick="switchTab('portfolio', this)">💼 Portfolio</button>
+    </div>
+
+    <div id="tab-screener" class="tab-panel active">
+      <div class="grid-4" id="summaryMetrics"></div>
+      <h3 style="margin-bottom:0.75rem;">Top 3 Most Oversold ETFs</h3>
+      <div class="grid-3" id="top3Cards"></div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem;">
+          <div class="field" style="flex-direction:row;align-items:center;gap:0.5rem;">
+            <label>Filter:</label>
+            <select id="signalFilter" onchange="renderScreenerTable()">
+              <option value="ALL">All Signals</option>
+              <option value="Oversold">Oversold</option>
+              <option value="Neutral">Neutral</option>
+              <option value="Overbought">Overbought</option>
+            </select>
+          </div>
+          <button class="btn btn-secondary" onclick="downloadCSV()">Download CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Close (₹)</th><th>RSI</th><th>StochRSI %K</th><th>StochRSI %D</th><th>Signal</th><th>Last Date</th></tr></thead>
+            <tbody id="screenerBody"><tr><td colspan="7">Loading ETF data...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-signals" class="tab-panel">
+      <div class="card">
+        <h3 style="margin-bottom:0.35rem;">Top 3 Oversold ETFs to Buy (Not in Portfolio)</h3>
+        <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.75rem;">Budget: ₹20,000 per ETF | Max 3 buys/day | Excludes ETFs already in your portfolio.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Close (₹)</th><th>StochRSI %K</th><th>StochRSI %D</th><th>Qty (₹20k)</th><th>Order Value (₹)</th></tr></thead>
+            <tbody id="buySignalsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:0.75rem;">Portfolio Sell / Overbought Alerts (Max 3 Sells/Day)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Buy Price</th><th>Current Price</th><th>Qty</th><th>Profit %</th><th>Profit (₹)</th><th>StochRSI %K</th><th>Alert</th></tr></thead>
+            <tbody id="sellAlertsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-portfolio" class="tab-panel">
+      <div class="card">
+        <h3 style="margin-bottom:0.75rem;">Add ETF to Portfolio</h3>
+        <form id="addForm" class="controls" onsubmit="addPortfolio(event)">
+          <div class="field"><label>ETF Symbol</label><select id="portSymbol" onchange="onSymbolChange()"></select></div>
+          <div class="field"><label>Buy Price (₹)</label><input type="number" id="portPrice" step="0.01" min="0.01" required style="width:120px"></div>
+          <div class="field"><label>Quantity</label><input type="number" id="portQty" step="1" min="1" required style="width:100px"></div>
+          <div class="field"><label>Purchase Date</label><input type="date" id="portDate" required></div>
+          <button type="submit" class="btn">Save to Portfolio</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3 style="margin-bottom:0.75rem;">Current Holdings</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symbol</th><th>Purchase Date</th><th>Sell Date</th><th>Buy Price</th><th>Current Price</th><th>Qty</th><th>Profit %</th><th>Profit (₹)</th><th>StochRSI %K</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="portfolioBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let screenerData = [];
+    let portfolioData = [];
+
+    document.getElementById("portDate").value = new Date().toISOString().split("T")[0];
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    async function loadScreener() {
+      const btn = document.getElementById("refreshBtn");
+      btn.disabled = true;
+      btn.textContent = "Calculating...";
+      const qs = new URLSearchParams({
+        rsi_period: document.getElementById("rsiPeriod").value,
+        stoch_period: document.getElementById("stochPeriod").value,
+        k_smooth: document.getElementById("kSmooth").value,
+        d_smooth: document.getElementById("dSmooth").value,
+        interval: document.getElementById("interval").value,
+        period: document.getElementById("period").value,
+        oversold: document.getElementById("oversold").value,
+        overbought: document.getElementById("overbought").value,
+      });
+      try {
+        const res = await fetch("/api/screener?" + qs.toString());
+        const data = await res.json();
+        screenerData = data.etfs || [];
+        await loadPortfolio();
+        renderAll();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Recalculate Stochastic RSI";
+      }
+    }
+
+    async function loadPortfolio() {
+      const res = await fetch("/api/portfolio");
+      const data = await res.json();
+      portfolioData = data.portfolio || [];
+    }
+
+    function renderAll() {
+      renderSummary();
+      renderScreenerTable();
+      renderSignals();
+      renderPortfolio();
+      populateSymbolSelect();
+    }
+
+    function renderSummary() {
+      const total = screenerData.length;
+      const oversold = screenerData.filter(r => r.signal === "Oversold").length;
+      const overbought = screenerData.filter(r => r.signal === "Overbought").length;
+      const nodata = screenerData.filter(r => r.signal === "No Data" || r.signal === "Insufficient Data").length;
+      document.getElementById("summaryMetrics").innerHTML = `
+        <div class="card"><div class="metric-label">Total ETFs</div><div class="metric-value">${total}</div></div>
+        <div class="card"><div class="metric-label">Oversold</div><div class="metric-value">${oversold}</div></div>
+        <div class="card"><div class="metric-label">Overbought</div><div class="metric-value">${overbought}</div></div>
+        <div class="card"><div class="metric-label">No / Insufficient Data</div><div class="metric-value">${nodata}</div></div>
+      `;
+      const top3 = screenerData.filter(r => r.stoch_k !== null).slice(0, 3);
+      document.getElementById("top3Cards").innerHTML = top3.map((r, i) => `
+        <div class="card" style="border-color:#10b981;background:#ecfdf5;">
+          <div class="metric-label">#${i + 1} ${r.symbol}</div>
+          <div class="metric-value" style="color:#065f46;">%K: ${r.stoch_k}</div>
+          <div class="metric-sub">Close: ₹${r.close ?? "-"} | %D: ${r.stoch_d ?? "-"}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderScreenerTable() {
+      const filter = document.getElementById("signalFilter").value;
+      const top3Syms = new Set(screenerData.filter(r => r.stoch_k !== null).slice(0, 3).map(r => r.symbol));
+      const rows = filter === "ALL" ? screenerData : screenerData.filter(r => r.signal === filter);
+      document.getElementById("screenerBody").innerHTML = rows.map(r => {
+        const badgeClass = r.signal === "Oversold" ? "badge-oversold" : (r.signal === "Overbought" ? "badge-overbought" : "badge-neutral");
+        return `
+          <tr class="${top3Syms.has(r.symbol) ? "top3" : ""}">
+            <td>${r.symbol}</td>
+            <td>${r.close ?? "-"}</td>
+            <td>${r.rsi ?? "-"}</td>
+            <td>${r.stoch_k ?? "-"}</td>
+            <td>${r.stoch_d ?? "-"}</td>
+            <td><span class="badge ${badgeClass}">${r.signal}</span></td>
+            <td>${r.last_date ?? "-"}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderSignals() {
+      const held = new Set(portfolioData.map(p => p.symbol));
+      const buyCandidates = screenerData.filter(r => r.signal === "Oversold" && !held.has(r.symbol)).slice(0, 3);
+      document.getElementById("buySignalsBody").innerHTML = buyCandidates.length ? buyCandidates.map(r => {
+        const qty = r.close ? Math.floor(20000 / r.close) : 0;
+        const val = (qty * (r.close || 0)).toFixed(2);
+        return `<tr><td>${r.symbol}</td><td>₹${r.close}</td><td>${r.stoch_k}</td><td>${r.stoch_d}</td><td>${qty}</td><td>₹${val}</td></tr>`;
+      }).join("") : `<tr><td colspan="6">No new Oversold ETFs available outside your portfolio.</td></tr>`;
+
+      const overboughtThresh = parseFloat(document.getElementById("overbought").value);
+      const lookup = Object.fromEntries(screenerData.map(r => [r.symbol, r]));
+      const alerts = portfolioData.map(p => {
+        const info = lookup[p.symbol] || {};
+        const cur = info.close;
+        const k = info.stoch_k;
+        const pnlPct = cur ? ((cur - p.buy_price) / p.buy_price) * 100 : null;
+        const pnlAmt = cur ? (cur - p.buy_price) * p.qty : null;
+        const flags = [];
+        if (pnlPct !== null && pnlPct >= 5) flags.push("🎯 5% Profit (SELL)");
+        if (k !== null && k !== undefined && k >= overboughtThresh) flags.push("⚠️ Overbought");
+        return { ...p, cur, k, pnlPct, pnlAmt, alert: flags.join(" | ") };
+      }).filter(x => x.alert);
+
+      document.getElementById("sellAlertsBody").innerHTML = alerts.length ? alerts.map(a => `
+        <tr>
+          <td>${a.symbol}</td><td>₹${a.buy_price}</td><td>₹${a.cur ?? "-"}</td><td>${a.qty}</td>
+          <td>${a.pnlPct !== null ? a.pnlPct.toFixed(2) + "%" : "-"}</td>
+          <td>${a.pnlAmt !== null ? "₹" + a.pnlAmt.toFixed(2) : "-"}</td>
+          <td>${a.k ?? "-"}</td><td>${a.alert}</td>
+        </tr>
+      `).join("") : `<tr><td colspan="8">None of your held ETFs have hit +5% profit or Overbought territory yet.</td></tr>`;
+    }
+
+    function populateSymbolSelect() {
+      const held = new Set(portfolioData.map(p => p.symbol));
+      const available = screenerData.filter(r => !held.has(r.symbol)).map(r => r.symbol);
+      const sel = document.getElementById("portSymbol");
+      sel.innerHTML = (available.length ? available : screenerData.map(r => r.symbol)).map(s => `<option value="${s}">${s}</option>`).join("");
+      onSymbolChange();
+    }
+
+    function onSymbolChange() {
+      const sym = document.getElementById("portSymbol").value;
+      const info = screenerData.find(r => r.symbol === sym);
+      const price = info && info.close ? info.close : 100;
+      document.getElementById("portPrice").value = price;
+      document.getElementById("portQty").value = Math.max(1, Math.floor(20000 / price));
+    }
+
+    async function addPortfolio(e) {
+      e.preventDefault();
+      await fetch("/api/portfolio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symbol: document.getElementById("portSymbol").value,
+          buy_price: parseFloat(document.getElementById("portPrice").value),
+          qty: parseInt(document.getElementById("portQty").value, 10),
+          purchase_date: document.getElementById("portDate").value,
+          sell_date: "",
+        }),
+      });
+      await loadPortfolio();
+      renderAll();
+    }
+
+    async function markSold(symbol) {
+      const sellDate = new Date().toISOString().split("T")[0];
+      await fetch("/api/portfolio/" + encodeURIComponent(symbol), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sell_date: sellDate }),
+      });
+      await loadPortfolio();
+      renderAll();
+    }
+
+    async function removePortfolio(symbol) {
+      await fetch("/api/portfolio/" + encodeURIComponent(symbol), { method: "DELETE" });
+      await loadPortfolio();
+      renderAll();
+    }
+
+    function renderPortfolio() {
+      const overboughtThresh = parseFloat(document.getElementById("overbought").value);
+      const lookup = Object.fromEntries(screenerData.map(r => [r.symbol, r]));
+      document.getElementById("portfolioBody").innerHTML = portfolioData.length ? portfolioData.map(p => {
+        const info = lookup[p.symbol] || {};
+        const cur = info.close;
+        const k = info.stoch_k;
+        const pnlPct = cur ? ((cur - p.buy_price) / p.buy_price) * 100 : null;
+        const pnlAmt = cur ? (cur - p.buy_price) * p.qty : null;
+        let status = "Hold";
+        if (pnlPct !== null && pnlPct >= 5) status = "🎯 5% Profit";
+        else if (k !== null && k !== undefined && k >= overboughtThresh) status = "⚠️ Overbought";
+        return `
+          <tr>
+            <td>${p.symbol}</td>
+            <td>${p.purchase_date || "-"}</td>
+            <td>${p.sell_date || "-"}</td>
+            <td>₹${p.buy_price}</td>
+            <td>₹${cur ?? "-"}</td>
+            <td>${p.qty}</td>
+            <td>${pnlPct !== null ? pnlPct.toFixed(2) + "%" : "-"}</td>
+            <td>${pnlAmt !== null ? "₹" + pnlAmt.toFixed(2) : "-"}</td>
+            <td>${k ?? "-"}</td>
+            <td>${status}</td>
+            <td style="display:flex;gap:0.35rem;">
+              <button class="btn btn-secondary" style="padding:0.25rem 0.5rem;font-size:0.78rem;" onclick="markSold('${p.symbol}')">Mark Sold</button>
+              <button class="btn btn-danger" style="padding:0.25rem 0.5rem;font-size:0.78rem;" onclick="removePortfolio('${p.symbol}')">Remove</button>
+            </td>
+          </tr>
+        `;
+      }).join("") : `<tr><td colspan="11">No ETFs in your portfolio yet.</td></tr>`;
+    }
+
+    function downloadCSV() {
+      const headers = ["Symbol", "Close", "RSI", "StochRSI %K", "StochRSI %D", "Signal", "Last Date"];
+      const lines = [headers.join(",")].concat(
+        screenerData.map(r => [r.symbol, r.close ?? "", r.rsi ?? "", r.stoch_k ?? "", r.stoch_d ?? "", r.signal, r.last_date ?? ""].join(","))
+      );
+      const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "etf_stoch_rsi.csv";
+      a.click();
+    }
+
+    loadScreener();
+  </script>
+</body>
+</html>

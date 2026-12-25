@@ -290,7 +290,7 @@ def main() -> None:
 
             st.dataframe(
                 filtered_df.style.apply(highlight_top3, axis=1),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
@@ -333,7 +333,7 @@ def main() -> None:
                     buy_df[
                         ["Symbol", "Close", "StochRSI %K", "StochRSI %D", "Qty (₹20k)", "Order Value (₹)"]
                     ],
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
 
@@ -376,7 +376,7 @@ def main() -> None:
                     st.success("None of your held ETFs have hit +5% profit or Overbought territory yet.")
                 else:
                     alerts_df = pd.DataFrame(alert_rows).sort_values(by="Profit %", ascending=False)
-                    st.dataframe(alerts_df, use_container_width=True, hide_index=True)
+                    st.dataframe(alerts_df, width="stretch", hide_index=True)
 
         with tab_portfolio:
             st.subheader("Add ETF to Portfolio")
@@ -461,7 +461,7 @@ def main() -> None:
                         }
                     )
 
-                st.dataframe(pd.DataFrame(port_rows), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(port_rows), width="stretch", hide_index=True)
 
                 r1, r2 = st.columns(2)
                 rem_sym = r1.selectbox("Select ETF to Sell / Remove", options=[p["symbol"] for p in portfolio])
